@@ -106,7 +106,7 @@ static void hash_chain_find_match(const LZ77HashChain *chain, const uint8_t *inp
 
     size_t hash = hash_three_bytes(input + position);
     size_t candidate = chain->head[hash];
-    size_t searched = 0;
+    size_t searched = 0;        
 
     size_t remaining = chain->input_size - position;
     size_t max_length = remaining < LZ77_MAX_MATCH ? remaining : LZ77_MAX_MATCH;

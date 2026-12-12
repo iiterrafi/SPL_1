@@ -1,4 +1,6 @@
 #define _XOPEN_SOURCE 700
+#define COLUMNS 3
+#define COLUMN_WIDTH 32
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,19 +11,16 @@
 #include <unistd.h>
 #include <limits.h>
 #include <errno.h>
-
 #include "file_browser.h"
 
-typedef struct
-{
+typedef struct {
     char name[NAME_MAX + 1];
     int is_directory;
 } BrowserEntry;
 
 #define MAX_ENTRIES 1000
 
-static int compare_entries(const void *a, const void *b)
-{
+static int compare_entries(const void *a, const void *b){
     const BrowserEntry *x = a;
     const BrowserEntry *y = b;
 
@@ -36,8 +35,7 @@ int file_browser_select(
     const char *start_directory,
     BrowserMode mode,
     char *selected_path,
-    size_t path_size)
-{
+    size_t path_size) {
     if (!selected_path || path_size == 0)
         return -1;
 
@@ -82,10 +80,14 @@ int file_browser_select(
 
             char full_path[PATH_MAX];
 
-            int written = snprintf(
-                full_path, sizeof(full_path),
-                "%s/%s", current, item->d_name);
+            int written;
 
+            if (strcmp(current, "/") == 0)
+                written = snprintf(full_path, sizeof(full_path),
+                                   "/%s", item->d_name);
+            else
+                written = snprintf(full_path, sizeof(full_path),
+                                   "%s/%s", current, item->d_name);
             if (written < 0 || written >= PATH_MAX)
                 continue;
 
@@ -98,6 +100,9 @@ int file_browser_select(
             if (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))
                 continue;
 
+            /* In directory mode, hide individual files */
+            if (mode == BROWSER_DIRECTORY && !S_ISDIR(st.st_mode))
+                continue;
             snprintf(entries[count].name,
                      sizeof(entries[count].name),
                      "%s", item->d_name);
@@ -115,12 +120,28 @@ int file_browser_select(
         printf("========================================\n");
         printf("Current Directory:\n%s\n\n", current);
 
-        for (size_t i = 0; i < count; i++)
-        {
-            printf("%zu. %s %s\n",
-                   i + 1,
-                   entries[i].is_directory ? "[DIR] " : "[FILE]",
-                   entries[i].name);
+        
+
+        size_t rows = (count + COLUMNS - 1) / COLUMNS;
+
+        for (size_t row = 0; row < rows; row++){
+            for (size_t col = 0; col < COLUMNS; col++){
+                size_t index = col * rows + row;
+
+                if (index < count){
+                    char label[NAME_MAX + 32];
+
+                    snprintf(label, sizeof(label),
+                             "%zu. %s %s",
+                             index + 1,
+                             entries[index].is_directory ? "[DIR]" : "[FILE]",
+                             entries[index].name);
+
+                    printf("%-*.*s", COLUMN_WIDTH, COLUMN_WIDTH, label);
+                }
+            }
+
+            printf("\n");
         }
 
         printf("\n----------------------------------------\n");
@@ -198,10 +219,14 @@ int file_browser_select(
 
         char next_path[PATH_MAX];
 
-        int written = snprintf(
-            next_path, sizeof(next_path),
-            "%s/%s", current, selected.name);
+        int written;
 
+        if (strcmp(current, "/") == 0)
+            written = snprintf(next_path, sizeof(next_path),
+                               "/%s", selected.name);
+        else
+            written = snprintf(next_path, sizeof(next_path),
+                               "%s/%s", current, selected.name);
         if (written < 0 || written >= PATH_MAX)
         {
             printf("Path is too long.\n");

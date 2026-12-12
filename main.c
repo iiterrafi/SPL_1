@@ -50,7 +50,7 @@ static int select_file(char *path)
 {
     printf("\nNavigate to the file you want.\n");
 
-    if (file_browser_select(".", BROWSER_FILE,
+    if (file_browser_select("/", BROWSER_FILE,
                             path, MAX_PATH) != 0)
     {
         printf("File selection cancelled.\n");
@@ -61,13 +61,21 @@ static int select_file(char *path)
     return 0;
 }
 
-/* Select a directory using the browser. */
-static int select_directory(char *path)
+/* Get the filename or folder name from a full path. */
+static const char *get_filename(const char *path)
 {
-    printf("\nNavigate to the directory you want.\n");
+    const char *slash = strrchr(path, '/');
+
+    return slash ? slash + 1 : path;
+}
+
+/* Select a directory using the browser. */
+static int select_directory(char *path, const char *message)
+{
+    printf("\n%s\n", message);
     printf("Press S to select the current directory.\n");
 
-    if (file_browser_select(".", BROWSER_DIRECTORY,
+    if (file_browser_select("/", BROWSER_DIRECTORY,
                             path, MAX_PATH) != 0)
     {
         printf("Directory selection cancelled.\n");
@@ -124,9 +132,11 @@ static int select_archive_destination(char *archive_path)
     char directory[MAX_PATH];
     char filename[MAX_PATH];
 
-    if (select_directory(directory) != 0)
-        return -1;
+    printf("\n========== ARCHIVE DESTINATION ==========\n");
+    printf("Choose the directory where your .cmp archive will be saved.\n");
 
+    if (select_directory(directory, "Select the destination directory for the .cmp archive.") != 0)
+        return -1;
     if (read_input("Enter archive filename (e.g. output.cmp): ",
                    filename, sizeof(filename)) != 0)
         return -1;
@@ -136,6 +146,173 @@ static int select_archive_destination(char *archive_path)
     {
         printf("Invalid filename or path too long.\n");
         return -1;
+    }
+
+    return 0;
+}
+
+/* Automatically generate the archive filename. */
+static int select_archive_destination_auto(
+    const char *source_path,
+    char *archive_path)
+{
+    char directory[MAX_PATH];
+    char filename[MAX_PATH];
+
+    printf("\n========== ARCHIVE DESTINATION ==========\n");
+
+    if (select_directory(directory,
+        "Choose where to save the automatically named .cmp archive.") != 0)
+        return -1;
+
+    int length = snprintf(filename, sizeof(filename),
+                          "%s.cmp", get_filename(source_path));
+
+    if (length < 0 || (size_t)length >= sizeof(filename))
+        return -1;
+
+    if (make_output_path(directory, filename,
+                         archive_path, MAX_PATH) != 0)
+        return -1;
+
+    printf("\nArchive will be saved as: %s\n", archive_path);
+
+    return 0;
+}
+
+static int generate_output_name(
+    const char *archive_path,
+    int is_file,
+    char *output_name,
+    size_t output_size);
+
+/* Decompress an archive. */
+static void decompress_menu(void)
+{
+    printf("\n========== DECOMPRESS ==========\n");
+
+    char archive_path[MAX_PATH];
+
+    if (select_file(archive_path) != 0)
+        return;
+
+    printf("\n1. Extract as a single file\n");
+    printf("2. Extract archive contents to a folder\n");
+    printf("Choice: ");
+
+    int choice = read_choice();
+
+    if (choice != 1 && choice != 2)
+    {
+        printf("Invalid choice.\n");
+        return;
+    }
+
+    char output_directory[MAX_PATH];
+    char output_name[MAX_PATH];
+    char output_path[MAX_PATH];
+
+    if (select_directory(
+            output_directory,
+            "Select where you want to extract the files.") != 0)
+        return;
+
+    if (generate_output_name(
+            archive_path,
+            choice == 1,
+            output_name,
+            sizeof(output_name)) != 0)
+    {
+        printf("Could not generate output name.\n");
+        return;
+    }
+
+    if (make_output_path(
+            output_directory,
+            output_name,
+            output_path,
+            sizeof(output_path)) != 0)
+    {
+        printf("Invalid output path.\n");
+        return;
+    }
+
+    printf("\nOutput will be created as:\n%s\n", output_path);
+
+    int result;
+
+    if (choice == 1)
+    {
+        result = decompress_archive_to_file(
+            archive_path, output_path);
+    }
+    else
+    {
+        result = decompress_archive_to_directory(
+            archive_path, output_path);
+    }
+
+    if (result == 0)
+        printf("\nDecompression successful!\n");
+    else
+        printf("\nDecompression failed!\n");
+}
+
+static int generate_output_name(
+    const char *archive_path,
+    int is_file,
+    char *output_name,
+    size_t output_size)
+{
+    const char *filename = strrchr(archive_path, '/');
+
+    filename = filename ? filename + 1 : archive_path;
+
+    size_t length = strlen(filename);
+
+    /* Remove the .cmp extension. */
+    if (length < 4 || strcmp(filename + length - 4, ".cmp") != 0)
+        return -1;
+
+    length -= 4;
+
+    if (is_file)
+    {
+        /* Insert _compressed before the original extension. */
+        const char *extension = NULL;
+
+        for (size_t i = length; i > 0; i--)
+        {
+            if (filename[i - 1] == '.')
+            {
+                extension = filename + i - 1;
+                break;
+            }
+        }
+
+        size_t base_length = extension
+                                 ? (size_t)(extension - filename)
+                                 : length;
+
+        size_t extension_length = length - base_length;
+
+        if (base_length + 11 + extension_length + 1 > output_size)
+            return -1;
+
+        memcpy(output_name, filename, base_length);
+        memcpy(output_name + base_length, "_compressed", 11);
+        memcpy(output_name + base_length + 11,
+               filename + base_length, extension_length);
+
+        output_name[base_length + 11 + extension_length] = '\0';
+    }
+    else
+    {
+        if (length + 12 > output_size)
+            return -1;
+
+        memcpy(output_name, filename, length);
+        memcpy(output_name + length, "_compressed", 12);
     }
 
     return 0;
@@ -159,7 +336,6 @@ static void compress_menu(void)
     }
 
     size_t level = select_compression_level();
-
     char archive_path[MAX_PATH];
 
     if (choice == 1)
@@ -167,7 +343,7 @@ static void compress_menu(void)
         char input_path[MAX_PATH];
 
         if (select_file(input_path) != 0 ||
-            select_archive_destination(archive_path) != 0)
+            select_archive_destination_auto(input_path, archive_path) != 0)
             return;
 
         if (compress_file_to_archive(
@@ -214,8 +390,9 @@ static void compress_menu(void)
     {
         char directory[MAX_PATH];
 
-        if (select_directory(directory) != 0 ||
-            select_archive_destination(archive_path) != 0)
+        if (select_directory(directory,
+            "Select the folder you want to compress.") != 0 ||
+            select_archive_destination_auto(directory, archive_path) != 0)
             return;
 
         if (compress_directory_to_archive(
@@ -226,83 +403,8 @@ static void compress_menu(void)
     }
 }
 
-/* Decompress an archive. */
-static void decompress_menu(void)
-{
-    printf("\n========== DECOMPRESS ==========\n");
-
-    char archive_path[MAX_PATH];
-
-    if (select_file(archive_path) != 0)
-        return;
-
-    printf("\n1. Extract as a single file\n");
-    printf("2. Extract archive contents to a folder\n");
-    printf("Choice: ");
-
-    int choice = read_choice();
-
-    char output_directory[MAX_PATH];
-
-    if (select_directory(output_directory) != 0)
-        return;
-
-    int result;
-
-    if (choice == 1)
-    {
-        char filename[MAX_PATH];
-        char output_path[MAX_PATH];
-
-        if (read_input("Enter output filename: ",
-                       filename, sizeof(filename)) != 0)
-            return;
-
-        if (make_output_path(output_directory, filename,
-                             output_path, sizeof(output_path)) != 0)
-        {
-            printf("Invalid filename.\n");
-            return;
-        }
-
-        result = decompress_archive_to_file(
-            archive_path, output_path);
-    }
-    else if (choice == 2)
-    {
-        char folder_name[MAX_PATH];
-        char output_path[MAX_PATH];
-
-        if (read_input("Enter output folder name: ",
-                       folder_name, sizeof(folder_name)) != 0)
-            return;
-
-        if (make_output_path(output_directory, folder_name,
-                             output_path, sizeof(output_path)) != 0)
-        {
-            printf("Invalid folder name.\n");
-            return;
-        }
-
-        result = decompress_archive_to_directory(
-            archive_path, output_path);
-    }
-    else
-    {
-        printf("Invalid choice.\n");
-        return;
-    }
-
-    if (result == 0)
-        printf("\nDecompression successful!\n");
-    else
-        printf("\nDecompression failed!\n");
-}
-
-int main(void)
-{
-    while (1)
-    {
+int main(){
+    while (1){
         printf("\n");
         printf("========================================\n");
         printf("     HYBRID LOSSLESS COMPRESSION TOOL\n");
@@ -316,8 +418,7 @@ int main(void)
         printf("----------------------------------------\n");
         printf("Enter your choice: ");
 
-        switch (read_choice())
-        {
+        switch (read_choice()){
             case 1:
                 compress_menu();
                 break;

@@ -645,13 +645,57 @@ int decompress_archive_to_directory(
     printf("\nStarting archive extraction...\n");
     printf("Archive entries: %zu\n\n", entry_count);
 
+    /* Detect whether the archive contains one common root directory. */
+    const char *root_name = NULL;
+    size_t root_length = 0;
+    int has_common_root = 0;
+
+    if (entry_count > 0 &&
+        entries[0].type == ARCHIVE_ENTRY_DIRECTORY &&
+        strchr(entries[0].path, '/') == NULL)
+    {
+        root_name = entries[0].path;
+        root_length = strlen(root_name);
+        has_common_root = 1;
+
+        for (size_t i = 1; i < entry_count; i++)
+        {
+            if (strcmp(entries[i].path, root_name) == 0)
+                continue;
+
+            if (strncmp(entries[i].path, root_name, root_length) != 0 ||
+                entries[i].path[root_length] != '/')
+            {
+                has_common_root = 0;
+                break;
+            }
+        }
+    }
+
+    /* Extract entries, removing the common root folder if present. */
     for (size_t i = 0; i < entry_count; i++)
     {
-        if (restore_archive_entry(root_fd, &entries[i]) != 0)
+        char *original_path = entries[i].path;
+
+        if (has_common_root)
+        {
+            /* The root directory is already represented by the destination. */
+            if (strcmp(original_path, root_name) == 0)
+                continue;
+
+            entries[i].path = original_path + root_length + 1;
+        }
+
+        int restore_status = restore_archive_entry(root_fd, &entries[i]);
+
+        /* Restore the original pointer before any cleanup. */
+        entries[i].path = original_path;
+
+        if (restore_status != 0)
         {
             fprintf(stderr,
                     "Extraction failed: %s\n",
-                    entries[i].path);
+                    original_path);
 
             goto cleanup;
         }

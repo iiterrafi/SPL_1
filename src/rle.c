@@ -25,73 +25,73 @@
 #define RLE_MAX_RUN 130
 
 int rle_compress(const uint8_t *input, size_t input_size, uint8_t **output, size_t *output_size){
-if (output == NULL || output_size == NULL || (input == NULL && input_size != 0)) {
-return -1;
-}
-
-*output = NULL;
-*output_size = 0;
-
-if (input_size == 0) {
-    return 0;
-}
-
-if (input_size > SIZE_MAX / 2) {
+    if (output == NULL || output_size == NULL || (input == NULL && input_size != 0)) {
     return -1;
-}
-
-size_t capacity = input_size * 2;
-uint8_t *compressed = malloc(capacity);
-
-if (compressed == NULL) {
-    return -1;
-}
-
-size_t in_pos = 0;
-size_t out_pos = 0;
-
-while (in_pos < input_size) {
-    size_t run_length = 1;
-
-    while (in_pos + run_length < input_size && input[in_pos + run_length] == input[in_pos] && run_length < RLE_MAX_RUN){
-        run_length++;
     }
 
-    if (run_length >= RLE_MIN_RUN) {
-        compressed[out_pos++] = (uint8_t)(128 + run_length - RLE_MIN_RUN);
-        compressed[out_pos++] = input[in_pos];
+    *output = NULL;
+    *output_size = 0;
 
-        in_pos += run_length;
-    } else {
-        size_t literal_start = in_pos;
-        size_t literal_length = 0;
+    if (input_size == 0) {
+        return 0;
+    }
 
-        while (in_pos < input_size && literal_length < RLE_MAX_LITERAL) {
-            run_length = 1;
-            while (in_pos + run_length < input_size && input[in_pos + run_length] == input[in_pos] && run_length < RLE_MAX_RUN) {
-                run_length++;
-            }
+    if (input_size > SIZE_MAX / 2) {
+        return -1;
+    }
 
-            if (run_length >= RLE_MIN_RUN) {
-                break;
-            }
+    size_t capacity = input_size * 2;
+    uint8_t *compressed = malloc(capacity);
 
-            in_pos++;
-            literal_length++;
+    if (compressed == NULL) {
+        return -1;
+    }
+
+    size_t in_pos = 0;
+    size_t out_pos = 0;
+
+    while (in_pos < input_size) {
+        size_t run_length = 1;
+
+        while (in_pos + run_length < input_size && input[in_pos + run_length] == input[in_pos] && run_length < RLE_MAX_RUN){
+            run_length++;
         }
 
-        compressed[out_pos++] = (uint8_t)(literal_length - 1);
+        if (run_length >= RLE_MIN_RUN) {
+            compressed[out_pos++] = (uint8_t)(128 + run_length - RLE_MIN_RUN);
+            compressed[out_pos++] = input[in_pos];
 
-        memcpy(&compressed[out_pos], &input[literal_start], literal_length);
+            in_pos += run_length;
+        } else {
+            size_t literal_start = in_pos;
+            size_t literal_length = 0;
 
-        out_pos += literal_length;
+            while (in_pos < input_size && literal_length < RLE_MAX_LITERAL) {
+                run_length = 1;
+                while (in_pos + run_length < input_size && input[in_pos + run_length] == input[in_pos] && run_length < RLE_MAX_RUN) {
+                    run_length++;
+                }
+
+                if (run_length >= RLE_MIN_RUN) {
+                    break;
+                }
+
+                in_pos++;
+                literal_length++;
+            }
+
+            compressed[out_pos++] = (uint8_t)(literal_length - 1);
+
+            memcpy(&compressed[out_pos], &input[literal_start], literal_length);
+
+            out_pos += literal_length;
+        }
     }
-}
 
-*output = compressed;
-*output_size = out_pos;
+    *output = compressed;
+    *output_size = out_pos;
 
-return 0;
+    return 0;
 
 }
 
