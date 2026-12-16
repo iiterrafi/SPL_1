@@ -403,6 +403,23 @@ static void compress_menu(void)
     }
 }
 
+/* Test a compressed archive without extracting files. */
+static void test_menu(void){
+    printf("\n========== TEST COMPRESSED FILE ==========\n");
+
+    char archive_path[MAX_PATH];
+
+    if (select_file(archive_path) != 0)
+        return;
+
+    printf("\nTesting archive: %s\n", archive_path);
+
+    if (test_archive(archive_path) == 0)
+        printf("\nArchive integrity verified successfully!\n");
+    else
+        printf("\nArchive test failed. The archive may be corrupted.\n");
+}
+
 int main(){
     while (1){
         printf("\n");
@@ -428,7 +445,7 @@ int main(){
                 break;
 
             case 3:
-                printf("\nTest feature is not implemented yet.\n");
+                test_menu();
                 break;
 
             case 4:

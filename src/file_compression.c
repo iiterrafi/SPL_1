@@ -1086,3 +1086,202 @@ cleanup:
 
     return status;
 }
+
+/* ================= ARCHIVE TESTING ================= */
+
+int test_archive(const char *archive_path)
+{
+    if (!archive_path)
+        return -1;
+
+    ArchiveEntry *entries = NULL;
+    size_t entry_count = 0;
+
+    /* Read and validate the archive structure. */
+    if (archive_read(archive_path, &entries, &entry_count) != 0)
+    {
+        printf("ERROR: Invalid or corrupted archive.\n");
+        return -1;
+    }
+
+    if (entry_count == 0)
+    {
+        printf("ERROR: Archive contains no entries.\n");
+        archive_free_entries(entries, entry_count);
+        return -1;
+    }
+
+    size_t files_tested = 0;
+    size_t directories_tested = 0;
+
+    int status = 0;
+
+    printf("\nTesting archive: %s\n\n", archive_path);
+
+    for (size_t i = 0; i < entry_count; i++)
+    {
+        ArchiveEntry *entry = &entries[i];
+
+        /* Every entry must have a valid path. */
+        if (!entry->path || entry->path[0] == '\0')
+        {
+            printf("FAILED: Entry has an invalid path.\n");
+            status = -1;
+            break;
+        }
+
+        /* Reject duplicate entry paths. */
+        for (size_t j = 0; j < i; j++)
+        {
+            if (strcmp(entry->path, entries[j].path) == 0)
+            {
+                printf("FAILED: Duplicate entry: %s\n", entry->path);
+                status = -1;
+                break;
+            }
+        }
+
+        if (status != 0)
+            break;
+
+        /* ================= DIRECTORY ENTRY ================= */
+
+        if (entry->type == ARCHIVE_ENTRY_DIRECTORY)
+        {
+            if (entry->method != ARCHIVE_METHOD_RAW ||
+                entry->original_size != 0 ||
+                entry->payload_size != 0 ||
+                entry->crc32 != 0)
+            {
+                printf("FAILED: Invalid directory entry: %s\n",
+                       entry->path);
+
+                status = -1;
+                break;
+            }
+
+            printf("[PASS] Directory: %s\n", entry->path);
+
+            directories_tested++;
+            continue;
+        }
+
+        /* ================= FILE ENTRY ================= */
+
+        if (entry->type != ARCHIVE_ENTRY_FILE ||
+            entry->original_size > SIZE_MAX)
+        {
+            printf("FAILED: Invalid file entry: %s\n", entry->path);
+            status = -1;
+            break;
+        }
+
+        const uint8_t *restored_data = NULL;
+        uint8_t *decompressed_data = NULL;
+        size_t restored_size = 0;
+
+        /* RAW files already contain their original data. */
+        if (entry->method == ARCHIVE_METHOD_RAW)
+        {
+            if (entry->payload_size != entry->original_size)
+            {
+                printf("FAILED: Size mismatch: %s\n", entry->path);
+                status = -1;
+                break;
+            }
+
+            restored_data = entry->payload;
+            restored_size = entry->payload_size;
+        }
+
+        /* HYBRID files must be decompressed in memory. */
+        else if (entry->method == ARCHIVE_METHOD_HYBRID)
+        {
+            if (compressor_decompress(
+                    entry->payload,
+                    entry->payload_size,
+                    &entry->metadata,
+                    &decompressed_data,
+                    &restored_size) != 0)
+            {
+                printf("FAILED: Decompression error: %s\n",
+                       entry->path);
+
+                free(decompressed_data);
+                status = -1;
+                break;
+            }
+
+            restored_data = decompressed_data;
+        }
+        else
+        {
+            printf("FAILED: Unknown compression method: %s\n",
+                   entry->path);
+
+            status = -1;
+            break;
+        }
+
+        /* Verify the original file size. */
+        if (restored_size != entry->original_size)
+        {
+            printf("FAILED: Size verification: %s\n", entry->path);
+
+            free(decompressed_data);
+            status = -1;
+            break;
+        }
+
+        /* Calculate CRC32 of the restored data. */
+        uint32_t calculated_crc = 0;
+
+        if (crc32_calculate(
+                restored_data,
+                restored_size,
+                &calculated_crc) != 0)
+        {
+            printf("FAILED: CRC32 calculation: %s\n", entry->path);
+
+            free(decompressed_data);
+            status = -1;
+            break;
+        }
+
+        /* Compare calculated CRC32 with stored CRC32. */
+        if (calculated_crc != entry->crc32)
+        {
+            printf("FAILED: CRC32 mismatch: %s\n", entry->path);
+
+            free(decompressed_data);
+            status = -1;
+            break;
+        }
+
+        printf("[PASS] File: %s\n", entry->path);
+
+        files_tested++;
+
+        free(decompressed_data);
+    }
+
+    /* Display final result. */
+    printf("\n========================================\n");
+
+    if (status == 0)
+    {
+        printf("ARCHIVE TEST PASSED!\n");
+        printf("Files verified: %zu\n", files_tested);
+        printf("Directories verified: %zu\n", directories_tested);
+    }
+    else
+    {
+        printf("ARCHIVE TEST FAILED!\n");
+    }
+
+    printf("========================================\n");
+
+    archive_free_entries(entries, entry_count);
+
+    return status;
+}

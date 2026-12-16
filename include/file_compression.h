@@ -37,4 +37,7 @@ int decompress_archive_to_directory(
     const char *output_directory
 );
 
+/* Test a .cmp archive without restoring files to disk. */
+int test_archive(const char *archive_path);
+
 #endif
